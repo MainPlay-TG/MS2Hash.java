@@ -4,8 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -116,29 +114,8 @@ public class SignCommand implements Callable<Integer> {
     byte[] payload = sign.getSignPayload();
     signer.update(payload, 0, payload.length);
     sign.sign = signer.generateSignature();
-    // Сохранить подпись атомарно, не меняя её формат.
-    Path tempPath = Files.createTempFile(
-        signPath.toAbsolutePath().getParent(),
-        signPath.getFileName().toString(),
-        ".tmp");
-    try {
-      Files.write(tempPath, sign.pack());
-      try {
-        if (force) {
-          Files.move(tempPath, signPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } else {
-          Files.move(tempPath, signPath, StandardCopyOption.ATOMIC_MOVE);
-        }
-      } catch (AtomicMoveNotSupportedException e) {
-        if (force) {
-          Files.move(tempPath, signPath, StandardCopyOption.REPLACE_EXISTING);
-        } else {
-          Files.move(tempPath, signPath);
-        }
-      }
-    } finally {
-      Files.deleteIfExists(tempPath);
-    }
+    // Сохранить файл
+    Files.write(signPath, sign.pack());
     return true;
   }
 }
