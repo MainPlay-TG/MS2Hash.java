@@ -81,10 +81,32 @@ public class VerifyCommand implements Callable<Integer> {
       System.err.println(pathString + ": подпись отсутствует");
       return false;
     }
-    // Прочитать подпись
+    // Проверить точную длину и заголовок, не меняя формат MS2Sign v0.
+    if (Files.size(signPath) != SignInfoV0.TOTAL_SIZE) {
+      System.err.println(pathString + ": повреждённый файл подписи (неверная длина)");
+      return false;
+    }
     SignInfoV0 sign;
     try (InputStream fis = Files.newInputStream(signPath)) {
-      sign = SignInfoV0.unpack(fis.readNBytes(SignInfoV0.TOTAL_SIZE));
+      byte[] raw = fis.readNBytes(SignInfoV0.TOTAL_SIZE);
+      if (raw.length != SignInfoV0.TOTAL_SIZE) {
+        System.err.println(pathString + ": повреждённый файл подписи (неполные данные)");
+        return false;
+      }
+      for (int i = 0; i < SignInfoV0.MAGIC_HEAD.length; i++) {
+        if (raw[i] != SignInfoV0.MAGIC_HEAD[i]) {
+          System.err.println(pathString + ": неверный заголовок файла подписи");
+          return false;
+        }
+      }
+      if (raw[4] != 0) {
+        System.err.println(pathString + ": неподдерживаемая версия файла подписи");
+        return false;
+      }
+      sign = SignInfoV0.unpack(raw);
+    } catch (java.nio.BufferUnderflowException | IllegalArgumentException e) {
+      System.err.println(pathString + ": повреждённый файл подписи");
+      return false;
     }
     // Вывести информацию о подписи
     System.out.println(pathString + ":");

@@ -3,6 +3,7 @@ package ru.mainplay_tg.ms2sign;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.UUID;
@@ -14,15 +15,26 @@ public class PublicKeyInfo {
   public String alias;
 
   public PublicKeyInfo(byte[] uuid, byte[] pubBytes, String alias) {
-    this.uuid = uuid;
-    this.pubBytes = pubBytes;
+    if (uuid == null || uuid.length != 16) {
+      throw new IllegalArgumentException("UUID must be exactly 16 bytes");
+    }
+    if (pubBytes == null || pubBytes.length != 32) {
+      throw new IllegalArgumentException("Ed25519 public key must be exactly 32 bytes");
+    }
+    this.uuid = uuid.clone();
+    this.pubBytes = pubBytes.clone();
     this.alias = alias;
   }
 
   public static PublicKeyInfo parseUrl(String url, boolean parseAlias) throws URISyntaxException {
-    URI uri = URI.create(url);
+    URI uri;
+    try {
+      uri = new URI(url);
+    } catch (NullPointerException | URISyntaxException e) {
+      throw new URISyntaxException(String.valueOf(url), "Invalid MS2Sign public-key URI");
+    }
     // Проверить схему
-    if (!uri.getScheme().equalsIgnoreCase("ms2sign")) {
+    if (!"ms2sign".equalsIgnoreCase(uri.getScheme())) {
       throw new URISyntaxException(url, "Invalid scheme. Expected 'ms2sign'.");
     }
     // Проверить путь
@@ -44,9 +56,18 @@ public class PublicKeyInfo {
     // Получить алиас
     String alias = null;
     if (parseAlias) {
-      String query = uri.getQuery();
-      if (query != null && query.startsWith("alias=")) {
-        alias = URLDecoder.decode(query.substring(6), StandardCharsets.UTF_8);
+      String query = uri.getRawQuery();
+      if (query != null) {
+        for (String parameter : query.split("&")) {
+          int separator = parameter.indexOf('=');
+          String name = separator < 0 ? parameter : parameter.substring(0, separator);
+          if ("alias".equals(URLDecoder.decode(name, StandardCharsets.UTF_8))) {
+            alias = URLDecoder.decode(
+                separator < 0 ? "" : parameter.substring(separator + 1),
+                StandardCharsets.UTF_8);
+            break;
+          }
+        }
       }
     }
     return new PublicKeyInfo(uuid, pubBytes, alias);
@@ -62,7 +83,7 @@ public class PublicKeyInfo {
             .encodeToString(pubBytes));
     if (alias != null && !alias.isEmpty()) {
       sb.append("?alias=");
-      sb.append(alias);
+      sb.append(URLEncoder.encode(alias, StandardCharsets.UTF_8));
     }
     return sb.toString();
   }

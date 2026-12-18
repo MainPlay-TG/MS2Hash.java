@@ -24,8 +24,9 @@ public class SignConfig {
   }
 
   public SignConfig(Path configPath) throws IOException {
-    this.configPath = configPath;
-    this.databaseUrl = "jdbc:sqlite:" + configPath.getParent().resolve("data.db").toAbsolutePath().toString();
+    this.configPath = configPath.toAbsolutePath();
+    Path parent = this.configPath.getParent();
+    this.databaseUrl = "jdbc:sqlite:" + parent.resolve("data.db").toAbsolutePath();
     this.defaultKey = null;
     this.defaultBar = false;
     load();
@@ -53,7 +54,10 @@ public class SignConfig {
   }
 
   public void save() throws IOException {
-    Files.createDirectories(configPath.getParent());
+    Path parent = configPath.getParent();
+    if (parent != null) {
+      Files.createDirectories(parent);
+    }
     JustData data = new JustData();
     data.databaseUrl = databaseUrl;
     data.defaultBar = defaultBar;

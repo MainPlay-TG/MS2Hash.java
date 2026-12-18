@@ -26,7 +26,8 @@ public class ListKeysCommand implements Callable<Integer> {
     SignConfig cfg = new SignConfig(configPath);
     SignKeysDatabase db = cfg.getDatabase();
     byte[] defaultKey = (cfg.defaultKey != null && !cfg.defaultKey.isEmpty()) ? db.resolveUuid(cfg.defaultKey) : null;
-    for (byte[] uuid : db.listAllKeys()) {
+    for (java.util.UUID uuidObj : db.listAllKeys()) {
+      byte[] uuid = Util.uuidToBytes(uuidObj);
       Boolean isPrivate = db.getPrivKey(uuid) != null;
       if (onlyPrivate && !isPrivate) {
         continue;

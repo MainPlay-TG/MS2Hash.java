@@ -86,7 +86,7 @@ public class SignKeysDatabase {
    */
   public byte[] findKey(String alias) throws SQLException {
     if (builtinAliases.containsKey(alias)) {
-      return builtinAliases.get(alias);
+      return builtinAliases.get(alias).clone();
     }
     String sql = "SELECT uuid FROM keyAliases WHERE name = ?";
     try (Connection conn = getConn();
@@ -124,7 +124,7 @@ public class SignKeysDatabase {
   public byte[] getPubKeyBytes(byte[] uuid) throws SQLException {
     PublicKeyInfo b = builtinKeys.get(Util.uuidFromBytes(uuid));
     if (b != null) {
-      return b.pubBytes;
+      return b.pubBytes.clone();
     }
     String sql = "SELECT pubkey FROM keys WHERE uuid = ?";
     try (Connection conn = getConn();
@@ -200,15 +200,16 @@ public class SignKeysDatabase {
     }
   }
 
-  public Set<byte[]> listAllKeys() throws SQLException {
+  public Set<UUID> listAllKeys() throws SQLException {
     String sql = "SELECT uuid FROM keys";
     try (Connection conn = getConn();
         PreparedStatement stmt = conn.prepareStatement(sql);
         ResultSet rs = stmt.executeQuery()) {
-      Set<byte[]> result = new HashSet<>();
+      Set<UUID> result = new HashSet<>();
       while (rs.next()) {
-        result.add(rs.getBytes("uuid"));
+        result.add(Util.uuidFromBytes(rs.getBytes("uuid")));
       }
+      result.addAll(builtinKeys.keySet());
       return result;
     }
   }
@@ -250,12 +251,32 @@ public class SignKeysDatabase {
    * Сохранить публичный ключ
    */
   public void saveKey(byte[] uuid, byte[] pubkey) throws SQLException {
-    saveKeyInternal(uuid, null, pubkey);
+    if (uuid == null || uuid.length != 16 || pubkey == null || pubkey.length != 32) {
+      throw new IllegalArgumentException("UUID must be 16 bytes and public key must be 32 bytes");
+    }
+    try (Connection conn = getConn()) {
+      String insert = "INSERT INTO keys (uuid, privkey, pubkey) VALUES (?, NULL, ?) " +
+          "ON CONFLICT(uuid) DO NOTHING";
+      try (PreparedStatement stmt = conn.prepareStatement(insert)) {
+        stmt.setBytes(1, uuid);
+        stmt.setBytes(2, pubkey);
+        stmt.executeUpdate();
+      }
+      try (PreparedStatement stmt = conn.prepareStatement("SELECT pubkey FROM keys WHERE uuid = ?")) {
+        stmt.setBytes(1, uuid);
+        try (ResultSet rs = stmt.executeQuery()) {
+          if (!rs.next() || !java.util.Arrays.equals(rs.getBytes("pubkey"), pubkey)) {
+            throw new SQLException("UUID already belongs to a different public key");
+          }
+        }
+      }
+      conn.commit();
+    }
   }
 
   private void saveKeyInternal(byte[] uuid, byte[] privKey, byte[] pubKey) throws SQLException {
     String sql = "INSERT INTO keys (uuid, privkey, pubkey) VALUES (?, ?, ?) " +
-        "ON CONFLICT(uuid) DO UPDATE SET privkey = excluded.privkey, pubkey = excluded.pubkey";
+        "ON CONFLICT(uuid) DO NOTHING";
     if (pubKey == null) {
       pubKey = new Ed25519PrivateKeyParameters(privKey, 0)
           .generatePublicKey().getEncoded();
@@ -265,7 +286,10 @@ public class SignKeysDatabase {
       stmt.setBytes(1, uuid);
       stmt.setBytes(2, privKey);
       stmt.setBytes(3, pubKey);
-      stmt.executeUpdate();
+      int inserted = stmt.executeUpdate();
+      if (inserted == 0) {
+        throw new SQLException("UUID already exists; refusing to replace existing key material");
+      }
       conn.commit();
     }
   }
